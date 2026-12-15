@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { isToday } from "date-fns";
 import { useTasksInRange } from "@/hooks/use-calendar-tasks";
-import { useArchiveTask, useCreateTask, useFollowUpsInRange, useUpdateTask, followUpLabel } from "@/hooks/use-tasks";
+import { useFollowUpsInRange, useUpdateTask, followUpLabel } from "@/hooks/use-tasks";
 import { useTodosInRange } from "@/hooks/use-todos";
 import { useAreas } from "@/hooks/use-areas";
 import { useProjects } from "@/hooks/use-projects";
@@ -17,6 +17,7 @@ import { useRecurringTodoOccurrences, useSetTodoOccurrenceCompleted } from "@/ho
 import { useRemindersInRange } from "@/hooks/use-reminders";
 import { useRecurringReminderOccurrences, useSetReminderOccurrenceCompleted } from "@/hooks/use-reminder-recurrence";
 import { TodoDotIcon, FollowUpIcon } from "@/components/ui/glyphs";
+import { NewTaskDraft, type TaskDraft } from "@/components/calendar/new-task-draft";
 import { getContrastTextColor, resolveTaskColor } from "@/lib/colors";
 import { minutesToTime, timeToMinutes, toISODate, WEEKDAY_LABELS_MON_FIRST } from "@/lib/date";
 import { layoutOverlaps, type OverlapSlot } from "@/lib/overlap-layout";
@@ -106,8 +107,6 @@ export function MultiDayTimeline({ dates }: { dates: Date[] }) {
   const { data: projects } = useProjects();
   const { data: settings } = useUserSettings();
   const updateTask = useUpdateTask();
-  const createTask = useCreateTask();
-  const archiveTask = useArchiveTask();
   const openTask = useTaskPanelStore((s) => s.open);
   const setOccurrenceCompleted = useSetOccurrenceCompleted();
   const cancelOccurrence = useCancelOccurrence();
@@ -131,10 +130,11 @@ export function MultiDayTimeline({ dates }: { dates: Date[] }) {
   const overridePosRef = useRef<{ blockId: string; top: number; height: number } | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const movedRef = useRef(false);
-  // 點空白處新增的 Task 常常是手滑點到，先不開面板，改跳一個幾秒內可以直接
-  // 刪掉的提示，不用點空白就多一個「新任務」還要另外找面板刪除。
-  const [justCreated, setJustCreated] = useState<{ id: string; title: string } | null>(null);
-  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 在空白處拖出一段時間 → 跳出小表單填標題就建立（見 new-task-draft.tsx）。
+  // selection 是拖曳中的半透明範圍，draft 是放開後等著填標題的那一段。
+  const [selection, setSelection] = useState<TaskDraft | null>(null);
+  const selectionRef = useRef<TaskDraft | null>(null);
+  const [draft, setDraft] = useState<TaskDraft | null>(null);
 
   function areaTypeOf(areaId: string | null) {
     return areas?.find((a) => a.id === areaId)?.type ?? null;
@@ -474,31 +474,55 @@ export function MultiDayTimeline({ dates }: { dates: Date[] }) {
     window.addEventListener("pointerup", onPointerUp);
   }
 
-  function createAt(e: React.MouseEvent<HTMLDivElement>, column: Column) {
-    if (e.target !== e.currentTarget) return; // 點到現有色塊，不要在下面建立新任務
-    const rect = e.currentTarget.getBoundingClientRect();
-    const offsetY = e.clientY - rect.top;
-    const top = Math.max(0, Math.min(snap(offsetY), GRID_HEIGHT - 60));
-    const startMin = GRID_START_MIN + top;
-    const areaId = areas?.find((a) => a.type === column.areaType)?.id ?? null;
+  function applySelection(sel: TaskDraft | null) {
+    selectionRef.current = sel;
+    setSelection(sel);
+  }
 
-    createTask
-      .mutateAsync({
-        title: "新任務",
-        area_id: areaId,
-        scheduled_date: column.date,
-        scheduled_start: minutesToTime(startMin),
-        scheduled_end: minutesToTime(startMin + 60),
-        estimated_minutes: 60,
-      })
-      .then((task) => {
-        // 不直接開面板——手滑點到空白處很常見，開面板反而更麻煩。改成跳個
-        // 幾秒內可以直接刪掉的提示，真的要編輯的話點提示或直接點色塊都行。
-        if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-        setJustCreated({ id: task.id, title: task.title });
-        undoTimerRef.current = setTimeout(() => setJustCreated(null), 6000);
-      })
-      .catch(() => {});
+  // 滑鼠：按住往下（或往上）拖就是時段長度；只點一下沒拖，預設 60 分鐘。
+  // 觸控：手指在時間軸上滑是捲動畫面，不能拿來選範圍——只有「點一下」
+  // 才開表單（瀏覽器開始捲動時會送 pointercancel，那次就當沒發生）。
+  function startSelect(e: React.PointerEvent<HTMLDivElement>, column: Column) {
+    if (e.target !== e.currentTarget) return; // 按到現有色塊，交給色塊自己的拖曳
+    if (e.button !== 0) return;
+    const el = e.currentTarget;
+    const isMouse = e.pointerType === "mouse";
+    const minuteAt = (clientY: number) =>
+      Math.max(0, Math.min(clientY - el.getBoundingClientRect().top, GRID_HEIGHT));
+    const anchor = Math.min(Math.floor(minuteAt(e.clientY) / SNAP) * SNAP, GRID_HEIGHT - SNAP);
+    const startY = e.clientY;
+    let moved = false;
+    const base = { columnKey: column.key, date: column.date, areaType: column.areaType };
+    if (isMouse) e.preventDefault(); // 不要拖曳時順便反白選到文字
+
+    const move = (ev: PointerEvent) => {
+      if (!isMouse) return;
+      if (Math.abs(ev.clientY - startY) > 4) moved = true;
+      if (!moved) return;
+      const cur = snap(minuteAt(ev.clientY));
+      const from = Math.min(anchor, cur);
+      const to = Math.max(anchor + SNAP, cur);
+      applySelection({ ...base, startMin: GRID_START_MIN + from, minutes: Math.max(SNAP, to - from) });
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cleanup);
+      applySelection(null);
+    };
+    const up = () => {
+      const sel = selectionRef.current;
+      cleanup();
+      if (moved && sel) {
+        setDraft(sel);
+      } else if (!moved) {
+        const top = Math.min(anchor, GRID_HEIGHT - 60);
+        setDraft({ ...base, startMin: GRID_START_MIN + top, minutes: 60 });
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cleanup);
   }
 
   const hourMarks: number[] = [];
@@ -787,9 +811,9 @@ export function MultiDayTimeline({ dates }: { dates: Date[] }) {
             {g.columns.map((col) => (
               <div
                 key={col.key}
-                onClick={(e) => createAt(e, col)}
-                className="relative flex-1 cursor-cell border-l border-neutral-100 first:border-l-0"
-                title="點空白處新增任務"
+                onPointerDown={(e) => startSelect(e, col)}
+                className="relative flex-1 cursor-cell border-l border-neutral-100 select-none first:border-l-0"
+                title="拖出一段時間（或點一下）新增任務"
               >
                 {hourMarks.map((m) => (
                   <div key={m} className="absolute left-0 right-0 border-t border-neutral-100" style={{ top: m - GRID_START_MIN }} />
@@ -799,6 +823,27 @@ export function MultiDayTimeline({ dates }: { dates: Date[] }) {
                   const layout = layoutOverlaps(timedBlocks.map((b) => ({ id: b.id, top: topFor(b), height: heightFor(b) })));
                   return timedBlocks.map((b) => renderBlock(b, layout.get(b.id) ?? { col: 0, cols: 1 }));
                 })()}
+                {[selection, draft].map((d, i) =>
+                  d && d.columnKey === col.key ? (
+                    <div
+                      key={i === 0 ? "selection" : "draft"}
+                      className="pointer-events-none absolute inset-x-1 z-30 rounded border-2 border-dashed border-neutral-500 bg-neutral-900/10 px-1.5 py-0.5 font-mono text-[10px] text-neutral-700"
+                      style={{ top: d.startMin - GRID_START_MIN, height: d.minutes }}
+                    >
+                      {minutesToTime(d.startMin)}–{minutesToTime(d.startMin + d.minutes)}
+                    </div>
+                  ) : null,
+                )}
+                {draft && draft.columnKey === col.key && (
+                  <NewTaskDraft
+                    key={`${draft.columnKey}:${draft.startMin}:${draft.minutes}`}
+                    draft={draft}
+                    top={draft.startMin - GRID_START_MIN}
+                    gridHeight={GRID_HEIGHT}
+                    alignRight={allColumns.indexOf(col) >= allColumns.length / 2 && allColumns.length > 1}
+                    onClose={() => setDraft(null)}
+                  />
+                )}
                 {col.reminders.map((r, i) => (
                   <div
                     key={r.id}
@@ -874,28 +919,6 @@ export function MultiDayTimeline({ dates }: { dates: Date[] }) {
       </div>
     </div>
 
-    {justCreated && (
-      <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-neutral-900 px-4 py-2.5 text-sm text-white shadow-lg">
-        <button
-          onClick={() => {
-            openTask(justCreated.id);
-            setJustCreated(null);
-          }}
-          className="hover:underline"
-        >
-          已新增「{justCreated.title}」，點這裡編輯
-        </button>
-        <button
-          onClick={() => {
-            archiveTask.mutate(justCreated.id);
-            setJustCreated(null);
-          }}
-          className="shrink-0 font-semibold text-red-300 hover:text-red-200"
-        >
-          刪除
-        </button>
-      </div>
-    )}
     </>
   );
 }
