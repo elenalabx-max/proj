@@ -193,19 +193,6 @@ function TaskPanelBody({
           </select>
         </div>
 
-        <div className="flex gap-4">
-          <Checkbox
-            checked={task.important}
-            onChange={() => updateTask.mutate({ id: task.id, patch: { important: !task.important } })}
-            label="重要"
-          />
-          <Checkbox
-            checked={task.urgent}
-            onChange={() => updateTask.mutate({ id: task.id, patch: { urgent: !task.urgent } })}
-            label="緊急"
-          />
-        </div>
-
         {/* 手機真機上原生日期選單的最小寬度不會因為 CSS 縮小，跟旁邊欄位並排
             會被擠到看不見——窄螢幕改上下疊放，桌面版才維持並排（同一招見
             RepeatSection 的說明）。 */}

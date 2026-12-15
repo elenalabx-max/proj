@@ -13,7 +13,6 @@ import {
   InboxIcon,
   ReviewIcon,
   SettingsIcon,
-  TodayIcon,
   WaitingIcon,
 } from "./icons";
 
@@ -71,7 +70,6 @@ export function Sidebar() {
         {/* 點任何連結就收起抽屜，跟大部分手機 App 的側欄行為一致。 */}
         <nav onClick={close} className="flex flex-col gap-4">
         <div className="flex flex-col gap-0.5">
-          <NavLink href="/today" icon={<TodayIcon />} label="Today" active={pathname === "/today"} />
           <NavLink
             href="/calendar"
             icon={<CalendarIcon />}

@@ -141,19 +141,6 @@ function TodoPanelBody({
           label="完成"
         />
 
-        <div className="flex gap-4">
-          <Checkbox
-            checked={todo.important}
-            onChange={() => updateTodo.mutate({ id: todo.id, patch: { important: !todo.important } })}
-            label="重要"
-          />
-          <Checkbox
-            checked={todo.urgent}
-            onChange={() => updateTodo.mutate({ id: todo.id, patch: { urgent: !todo.urgent } })}
-            label="緊急"
-          />
-        </div>
-
         <div>
           <label className="mb-1 block text-xs font-medium text-neutral-500">Area</label>
           <select

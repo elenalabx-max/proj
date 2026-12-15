@@ -43,7 +43,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
       return;
     }
 
-    router.push("/today");
+    router.push("/calendar");
     router.refresh();
   }
 
