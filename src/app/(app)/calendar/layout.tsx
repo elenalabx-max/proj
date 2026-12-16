@@ -8,10 +8,10 @@ import { AreaProjectFilter } from "@/components/calendar/area-project-filter";
 
 
 const TABS = [
-  { href: "/calendar/today", label: "Today" },
-  { href: "/calendar/3days", label: "3 Days" },
-  { href: "/calendar/week", label: "Week" },
-  { href: "/calendar/month", label: "Month" },
+  { href: "/calendar/today", label: "今日" },
+  { href: "/calendar/3days", label: "三天" },
+  { href: "/calendar/week", label: "週" },
+  { href: "/calendar/month", label: "月" },
 ];
 
 export default function CalendarLayout({ children }: { children: React.ReactNode }) {
@@ -25,14 +25,14 @@ export default function CalendarLayout({ children }: { children: React.ReactNode
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold text-neutral-900">Calendar</h1>
         <div className="flex gap-1 rounded-md border border-neutral-200 bg-white p-0.5">
           {TABS.map((t) => (
             <Link
               key={t.href}
               href={t.href}
-              className={`rounded px-3 py-1 text-sm font-medium ${
+              className={`rounded px-3 py-1 text-sm font-medium whitespace-nowrap ${
                 pathname.startsWith(t.href)
                   ? "bg-neutral-900 text-white"
                   : "text-neutral-600 hover:bg-neutral-100"
