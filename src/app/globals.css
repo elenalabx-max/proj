@@ -23,3 +23,14 @@ body {
   background: var(--background);
   color: var(--foreground);
 }
+
+/* iPhone Safari 點到字小於 16px 的輸入框會自動放大畫面，而且放大後不會
+   自己縮回來，每次都要手動縮小。手機寬度一律把輸入框撐到 16px；這段不在
+   Tailwind 的 @layer 裡，所以會蓋過 text-xs／text-sm，桌面版維持原樣。 */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
