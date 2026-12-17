@@ -88,6 +88,9 @@ export type NewTask = {
 
 function invalidateTaskQueries(queryClient: ReturnType<typeof useQueryClient>, task?: Task) {
   queryClient.invalidateQueries({ queryKey: ["tasks"] });
+  // 實際工時會跟著狀態（完成）／預計／手動值變，View 算出來的要一起刷新。
+  queryClient.invalidateQueries({ queryKey: ["task_actual_minutes"] });
+  queryClient.invalidateQueries({ queryKey: ["project_stats"] });
   if (task) {
     queryClient.invalidateQueries({ queryKey: ["task", task.id] });
   }

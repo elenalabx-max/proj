@@ -53,6 +53,8 @@ export type Task = {
   scheduled_end: string | null;
   is_all_day: boolean;
   estimated_minutes: number | null;
+  // 手動填的實際工時；null 代表自動算（見 0012 migration 的規則）。
+  actual_minutes_manual: number | null;
   assignee_id: string | null;
   delegate_date: string | null;
   delegate_deadline: string | null;

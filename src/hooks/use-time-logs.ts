@@ -40,18 +40,26 @@ export function useTimeLogsForTask(taskId: string | null) {
 
 // task_actual_minutes 這個 View 已經把「Task 自己的 log」+「底下 Subtask 的 log」加總好，
 // 直接查它比在前端各自加總、容易漏算或重複算更保險（見架構規劃 G 節）。
+export type ActualSource = "manual" | "logged" | "estimate" | "none";
+
+export type TaskActual = {
+  actual_minutes: number;
+  logged_minutes: number;
+  actual_source: ActualSource;
+};
+
 export function useTaskActualMinutes(taskId: string | null) {
   return useQuery({
     queryKey: ["task_actual_minutes", taskId],
-    queryFn: async () => {
+    queryFn: async (): Promise<TaskActual> => {
       const supabase = createClient();
       const { data, error } = await supabase
         .from("task_actual_minutes")
-        .select("actual_minutes")
+        .select("actual_minutes, logged_minutes, actual_source")
         .eq("task_id", taskId)
         .maybeSingle();
       if (error) throw error;
-      return data?.actual_minutes ?? 0;
+      return (data as TaskActual | null) ?? { actual_minutes: 0, logged_minutes: 0, actual_source: "none" };
     },
     enabled: !!taskId,
   });
@@ -60,6 +68,7 @@ export function useTaskActualMinutes(taskId: string | null) {
 function invalidate(queryClient: ReturnType<typeof useQueryClient>, taskId: string | null) {
   queryClient.invalidateQueries({ queryKey: ["time_logs", "task", taskId] });
   queryClient.invalidateQueries({ queryKey: ["task_actual_minutes", taskId] });
+  queryClient.invalidateQueries({ queryKey: ["project_stats"] });
 }
 
 export type NewTimeLog = {

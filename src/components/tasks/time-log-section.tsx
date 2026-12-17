@@ -7,8 +7,10 @@ import {
   useTaskActualMinutes,
   useTimeLogsForTask,
   useUpdateTimeLog,
+  type ActualSource,
   type TimeLog,
 } from "@/hooks/use-time-logs";
+import { useUpdateTask } from "@/hooks/use-tasks";
 import { useActiveTimer, useStartTimer, useStopTimer } from "@/hooks/use-timer";
 import { formatElapsed, formatMinutes, useElapsedSeconds } from "@/hooks/use-elapsed";
 import { todayISODate } from "@/lib/date";
@@ -16,7 +18,7 @@ import type { Task } from "@/lib/types";
 
 export function TimeLogSection({ task }: { task: Task }) {
   const { data: logs } = useTimeLogsForTask(task.id);
-  const { data: actualMinutes } = useTaskActualMinutes(task.id);
+  const { data: actual } = useTaskActualMinutes(task.id);
   const { data: activeTimer } = useActiveTimer();
   const startTimer = useStartTimer();
   const stopTimer = useStopTimer();
@@ -33,9 +35,18 @@ export function TimeLogSection({ task }: { task: Task }) {
         <span className="font-medium text-neutral-500">工時</span>
         <span className="text-neutral-500">
           預計 {task.estimated_minutes != null ? formatMinutes(task.estimated_minutes) : "—"} ・ 實際{" "}
-          <span className="font-semibold text-neutral-900">{formatMinutes(actualMinutes ?? 0)}</span>
+          <span className="font-semibold text-neutral-900">{formatMinutes(actual?.actual_minutes ?? 0)}</span>
+          {actual && SOURCE_HINT[actual.actual_source] && (
+            <span className="ml-1 text-neutral-400">（{SOURCE_HINT[actual.actual_source]}）</span>
+          )}
         </span>
       </div>
+
+      <ActualMinutesInput
+        key={`${task.id}:${task.actual_minutes_manual ?? ""}`}
+        task={task}
+        autoMinutes={actual ? autoMinutes(task, actual.logged_minutes) : null}
+      />
 
       <div className="flex items-center gap-2">
         {isRunningHere ? (
@@ -231,5 +242,69 @@ function TimeLogForm({
         </button>
       </div>
     </form>
+  );
+}
+
+const SOURCE_HINT: Record<ActualSource, string | null> = {
+  manual: "手動",
+  logged: "計時記錄",
+  estimate: "已完成，照預計",
+  none: null,
+};
+
+// 跟 0012 migration 的 View 同一套規則，只是不看手動值——拿來當輸入框的
+// placeholder，讓你知道清空之後會變回多少。
+function autoMinutes(task: Task, loggedMinutes: number) {
+  if (loggedMinutes > 0) return loggedMinutes;
+  if (task.status === "completed" && task.estimated_minutes != null) return task.estimated_minutes;
+  return 0;
+}
+
+// 實際工時可以手動改成比預計少或多；清空就回到自動計算。打字過程不一直
+// 寫 DB，離開欄位或按 Enter 才存。
+function ActualMinutesInput({ task, autoMinutes }: { task: Task; autoMinutes: number | null }) {
+  const updateTask = useUpdateTask();
+  const [value, setValue] = useState(task.actual_minutes_manual?.toString() ?? "");
+
+  function commit() {
+    const trimmed = value.trim();
+    const next = trimmed === "" ? null : Math.max(0, Math.round(Number(trimmed)));
+    if (next !== null && Number.isNaN(next)) return setValue(task.actual_minutes_manual?.toString() ?? "");
+    if (next === task.actual_minutes_manual) return;
+    updateTask.mutate({ id: task.id, patch: { actual_minutes_manual: next } });
+  }
+
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <label htmlFor={`actual-${task.id}`} className="shrink-0 text-neutral-500">
+        實際(分)
+      </label>
+      <input
+        id={`actual-${task.id}`}
+        type="number"
+        min={0}
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+        placeholder={autoMinutes != null ? `自動：${autoMinutes}` : "自動"}
+        className="w-24 rounded-md border border-neutral-300 px-2 py-1"
+      />
+      {task.actual_minutes_manual != null && (
+        <button
+          type="button"
+          onClick={() => {
+            setValue("");
+            updateTask.mutate({ id: task.id, patch: { actual_minutes_manual: null } });
+          }}
+          className="text-neutral-400 hover:text-neutral-700"
+        >
+          改回自動
+        </button>
+      )}
+    </div>
   );
 }
